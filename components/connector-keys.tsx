@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useActionState, useState } from 'react';
 import { KeyRound, Check, X } from 'lucide-react';
 import { SubmitButton } from './submit-button';
 import { saveConnectorKeysAction } from '@/app/settings/actions';
@@ -20,7 +20,12 @@ export function ConnectorKeys({ connectorId, fields }: {
 }) {
   const [open, setOpen] = useState(false);
   const configured = fields.every((f) => f.set);
-  const action = saveConnectorKeysAction.bind(null, connectorId);
+  // Keep the form open and show the error if the server rejects the keys.
+  const [state, action] = useActionState(async (_prev: { error?: string }, fd: FormData) => {
+    const res = await saveConnectorKeysAction(connectorId, fd);
+    if (!res.error) setOpen(false);
+    return res;
+  }, {});
 
   return (
     <div className="mt-1">
@@ -40,7 +45,6 @@ export function ConnectorKeys({ connectorId, fields }: {
       {open && (
         <form
           action={action}
-          onSubmit={() => setTimeout(() => setOpen(false), 50)}
           className="mt-2 flex flex-col gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3"
         >
           {fields.map((f) => (
@@ -63,6 +67,9 @@ export function ConnectorKeys({ connectorId, fields }: {
               />
             </label>
           ))}
+          {state.error && (
+            <p role="alert" className="text-[11px] text-red-400">{state.error}</p>
+          )}
           <div className="flex items-center gap-2 pt-1">
             <SubmitButton
               pendingLabel="Saving…"

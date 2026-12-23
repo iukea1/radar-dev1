@@ -312,17 +312,34 @@ export async function revokeShareLink(formData: FormData) {
  * sono globali per l'account e conservate cifrate; da qui l'utente attiva le
  * fonti a pagamento senza toccare variabili d'ambiente né codice.
  */
-export async function saveConnectorKeysAction(connectorId: string, formData: FormData) {
+export async function saveConnectorKeysAction(
+  connectorId: string,
+  formData: FormData,
+): Promise<{ error?: string }> {
   const { getCurrentUser, isAdmin } = await import('@/lib/auth');
   const user = await getCurrentUser();
-  if (!isAdmin(user)) return;
+  if (!isAdmin(user)) return { error: 'Only admins can change API keys.' };
 
-  const { CREDENTIAL_FIELDS, saveConnectorCredentials } = await import('@/lib/connector-credentials');
+  const { CREDENTIAL_FIELDS, saveConnectorCredentials, getStoredKey } = await import('@/lib/connector-credentials');
   const fields = CREDENTIAL_FIELDS[connectorId];
-  if (!fields) return;
+  if (!fields) return { error: 'Unknown connector.' };
 
   const values: Record<string, string> = {};
-  for (const f of fields) values[f.env] = String(formData.get(f.env) ?? '');
+  for (const f of fields) values[f.env] = String(formData.get(f.env) ?? '').trim();
+
+  if (connectorId === 'reddit') {
+    // Blank secret fields mean "keep the stored value", so validate the effective pair.
+    const id = values.REDDIT_CLIENT_ID || (await getStoredKey('REDDIT_CLIENT_ID')) || '';
+    const secret = values.REDDIT_CLIENT_SECRET || (await getStoredKey('REDDIT_CLIENT_SECRET')) || '';
+    if (id || secret) {
+      const { validateRedditCredentials } = await import('@/lib/connectors/reddit-validate');
+      const error = await validateRedditCredentials(id, secret);
+      if (error) return { error };
+    }
+  }
+
   await saveConnectorCredentials(connectorId, values);
   revalidatePath('/settings');
+  revalidatePath('/impostazioni/fonti');
+  return {};
 }
